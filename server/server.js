@@ -3,7 +3,7 @@ const express = require("express");
 const app = express();
 app.use(express.json())
 const port = 3001;
-const { ensureFavoritesTable, saveFavorite, listFavorites } = require("./db");
+const { ensureFavoritesTable, saveFavorite, listFavorites, deleteFavorite, } = require("./db");
 const YahooFinance = require("yahoo-finance2").default;
 const yahooFinance = new YahooFinance();
 
@@ -16,6 +16,7 @@ app.get("/health", (req, res) => {
 async function findStock(ticker) {
   let summary;
 
+  //groups information and sends it back
   try {
     summary = await yahooFinance.quoteSummary(ticker, {
       modules: ["price", "assetProfile", "summaryDetail"],
@@ -28,7 +29,7 @@ async function findStock(ticker) {
   }
 
   if (!summary?.price?.symbol) return null;
-
+// Financial aid information starting 4 years before the current year
   const annualReports = await yahooFinance.fundamentalsTimeSeries(ticker, {
     period1: `${new Date().getFullYear() - 4}-01-01`,
     type: "annual",
@@ -77,6 +78,32 @@ app.get("/api/stocks/:ticker", async (req, res) => {
   }
 });
 
+app.get("/api/stocks/:ticker/news", async (req, res) => {
+  const ticker = req.params.ticker.trim().toUpperCase();
+
+  try {
+    const { news } = await yahooFinance.search(ticker, {
+      quotesCount: 0,
+      newsCount: 5,
+    });
+
+    const articles = (news ?? [])
+      .filter((article) => /^https?:\/\//i.test(article.link))
+      .slice(0, 5)
+      .map((article) => ({
+        id: article.uuid,
+        title: article.title,
+        publisher: article.publisher,
+        link: article.link,
+      }));
+
+    res.json(articles);
+  } catch (error) {
+    console.error("News lookup failed:", error);
+    res.status(502).json({ message: "Couldn't load related news." });
+  }
+});
+
 app.get("/api/favorites", async (req, res) => {
 try {
   res.json(await listFavorites());
@@ -109,15 +136,45 @@ if (typeof input !== "string" || !input.trim()) {
     }
   });
 
+  app.delete("/api/favorites/:ticker", async (req, res) => {
+    const ticker = req.params.ticker.trim().toUpperCase();
+  
+    if (!ticker) {
+      return res.status(400).json({ message: "A ticker is required." });
+    }
+  
+    try {
+      await deleteFavorite(ticker);
+      res.status(204).end();
+    } catch (error) {
+      console.error("Favorite removal failed:", error);
+      res.status(500).json({ message: "Couldn't remove the favorite." });
+    }
+  });
 
-
-ensureFavoritesTable()
-  .then(() => {
+  async function startServer() {
+    const maxAttempts = 15;
+  
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await ensureFavoritesTable();
+        break;
+      } catch (error) {
+        if (error.code !== "ECONNREFUSED" || attempt === maxAttempts) {
+          throw error;
+        }
+  
+        console.log(`Waiting for DynamoDB (${attempt}/${maxAttempts})...`);
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+      }
+    }
+  
     app.listen(port, () => {
       console.log(`Stock server listening on port ${port}`);
     });
-  })
-  .catch((error) => {
+  }
+  
+  startServer().catch((error) => {
     console.error("Could not start the stock server:", error);
     process.exitCode = 1;
   });

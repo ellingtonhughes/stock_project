@@ -1,0 +1,55 @@
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      STOCK_API_TARGET: http://api:3001
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build: ./server
+    ports:
+      - "127.0.0.1:3001:3001"
+    environment:
+      DYNAMODB_ENDPOINT: http://dynamodb:8000
+    depends_on:
+      dynamodb:
+        condition: service_started
+    restart: "on-failure:5"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3001/health').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"
+      start_period: 40s
+      interval: 3s
+      timeout: 2s
+      retries: 5
+
+  dynamodb-init:
+    image: amazon/dynamodb-local:latest
+    user: root
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - chown -R dynamodblocal /home/dynamodblocal/data
+    volumes:
+      - stock-dynamodb-data:/home/dynamodblocal/data
+
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    working_dir: /home/dynamodblocal
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath ./data"
+    ports:
+      - "127.0.0.1:8002:8000"
+    volumes:
+      - stock-dynamodb-data:/home/dynamodblocal/data
+    depends_on:
+      dynamodb-init:
+        condition: service_completed_successfully
+
+volumes:
+  stock-dynamodb-data:
