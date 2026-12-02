@@ -7,11 +7,12 @@ const {
     DynamoDBDocumentClient,
     PutCommand,
     ScanCommand,
+    DeleteCommand
   } = require("@aws-sdk/lib-dynamodb");
   
   const tableName = "StockFavorites";
   const client = new DynamoDBClient({
-    endpoint: "http://127.0.0.1:8002",
+    endpoint: process.env.DYNAMODB_ENDPOINT || "http://127.0.0.1:8002",
     region: "us-east-1",
     credentials: { accessKeyId: "local", secretAccessKey: "local" },
   });
@@ -40,6 +41,13 @@ const {
   async function saveFavorite(stock) {
     await db.send(new PutCommand({ TableName: tableName, Item: stock }));
   }
+
+  async function deleteFavorite(ticker) {
+    await db.send(new DeleteCommand({
+      TableName: tableName,
+      Key: { ticker },
+    }));
+  }
   
   async function listFavorites() {
     const favorites = [];
@@ -58,4 +66,4 @@ const {
     return favorites;
   }
   
-  module.exports = { ensureFavoritesTable, saveFavorite, listFavorites };
+  module.exports = { ensureFavoritesTable, saveFavorite, listFavorites, deleteFavorite, };

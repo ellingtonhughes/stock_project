@@ -1,5 +1,58 @@
 import { useEffect, useState } from "react";
 
+function StockNews({ ticker }) {
+  const [articles, setArticles] = useState(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadNews() {
+      try {
+        const response = await fetch(
+          `/api/stocks/${encodeURIComponent(ticker)}/news`,
+          { signal: controller.signal }
+        );
+
+        if (!response.ok) {
+          throw new Error(`News request failed: ${response.status}`);
+        }
+
+        const results = await response.json();
+        if (!controller.signal.aborted) setArticles(results);
+      } catch {
+        if (!controller.signal.aborted) setLoadFailed(true);
+      }
+    }
+
+    loadNews();
+    return () => controller.abort();
+  }, [ticker]);
+
+  return (
+    <section>
+      <h3>Related News</h3>
+
+      {loadFailed && <p>Couldn't load related news right now.</p>}
+      {!loadFailed && articles === null && <p>Loading headlines…</p>}
+      {articles?.length === 0 && <p>No related headlines found.</p>}
+
+      {articles?.length > 0 && (
+        <ul>
+          {articles.map((article) => (
+            <li key={article.id}>
+              <a href={article.link} target="_blank" rel="noopener noreferrer">
+                {article.title}
+              </a>{" "}
+              <span>({article.publisher})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function App() {
   const [ticker, setTicker] = useState("");
   const [stock, setStock] = useState(null);
@@ -26,10 +79,12 @@ export default function App() {
     }
   
     loadFavorites();
+    //don't rerun everytime state changes and load upon mounting
   }, []);
 
 
   async function handleSearch(event) {
+    //prevent the page from reloading
     event.preventDefault();
 
     const symbol = ticker.trim();
@@ -86,6 +141,30 @@ export default function App() {
     }
   }
   
+  async function removeFavorite(tickerToRemove) {
+    setIsSaving(true);
+  
+    try {
+      const response = await fetch(
+        `/api/favorites/${encodeURIComponent(tickerToRemove)}`,
+        { method: "DELETE" }
+      );
+  
+      if (!response.ok) {
+        throw new Error(`Favorite removal failed: ${response.status}`);
+      }
+  
+      setFavorites((currentFavorites) =>
+        currentFavorites.filter((favorite) => favorite.ticker !== tickerToRemove)
+      );
+    } catch (error) {
+      console.error("Couldn't remove favorite:", error);
+      window.alert("Couldn't remove this stock. Please try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
   const isFavorite = stock && favorites.some(
     (favorite) => favorite.ticker === stock.ticker
   );
@@ -122,11 +201,18 @@ export default function App() {
           <p>PEG ratio: {stock.pegRatio}</p>
           <button
             type="button"
-            onClick={() => addFavorite(stock)}
-            disabled={isFavorite || isLoadingFavorites || isSaving}
+            onClick={() => {
+              if (isFavorite) {
+                removeFavorite(stock.ticker);
+              } else {
+                addFavorite(stock);
+              }
+            }}
+            disabled={isLoadingFavorites || isSaving}
           >
-            {isFavorite ? "Saved to Favorites" : "Add to Favorites"}
+            {isFavorite ? "Remove from Favorites" : "Add to Favorites"}
           </button>
+          <StockNews key={stock.ticker} ticker={stock.ticker} />
         </section>
       )}
 
