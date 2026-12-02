@@ -95,4 +95,9 @@ Press **Ctrl+C** in the Express and Vite terminals. From the repository root, ru
 
 ## Technologies Used
 
+<<<<<<< HEAD
 React, Vite, Node.js, Express, `yahoo-finance2`, AWS SDK for JavaScript v3, DynamoDB Local, Docker Compose, and GitHub.
+=======
+React, Vite, Node.js, Express, `yahoo-finance2`, AWS SDK for JavaScript v3, DynamoDB Local, Docker Compose, and GitHub.
+
+>>>>>>> 661e3ca (Add login and user favorites)
