@@ -62,6 +62,7 @@ export default function App() {
   const [isLoadingFavorites, setIsLoadingFavorites] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [selectedIndustry, setSelectedIndustry] = useState("");
+  const [industryResult, setIndustryResult] = useState(null);
 
   // Authentication state
   const [user, setUser] = useState(null);
@@ -94,42 +95,38 @@ export default function App() {
     checkSession();
   }, []);
 
-  // Load favorites only after a user is logged in
-  // Load favorites only after a user is logged in
-useEffect(() => {
-  if (isCheckingSession) return;
+  // Load the complete list for the dropdown and the favorite button.
+  useEffect(() => {
+    if (isCheckingSession || !user) return;
 
-  if (!user) {
-    setFavorites([]);
-    setIsLoadingFavorites(false);
-    return;
-  }
+    const controller = new AbortController();
 
-  async function loadFavorites() {
-    setIsLoadingFavorites(true);
+    async function loadFavorites() {
+      setIsLoadingFavorites(true);
 
-    try {
-      const response = await fetch("/api/favorites", {
-        credentials: "include",
-      });
+      try {
+        const response = await fetch("/api/favorites", {
+          credentials: "include",
+          signal: controller.signal,
+        });
 
-      if (!response.ok) {
-        throw new Error(`Favorites request failed: ${response.status}`);
+        if (!response.ok) {
+          throw new Error(`Favorites request failed: ${response.status}`);
+        }
+
+        const items = await response.json();
+        if (!controller.signal.aborted) setFavorites(items);
+      } catch (error) {
+        if (!controller.signal.aborted) console.error("Couldn't load favorites:", error);
+      } finally {
+        if (!controller.signal.aborted) setIsLoadingFavorites(false);
       }
-
-      setFavorites(await response.json());
-    } catch (error) {
-      console.error("Couldn't load favorites:", error);
-    } finally {
-      setIsLoadingFavorites(false);
     }
-  }
 
-  loadFavorites();
-}, [user, isCheckingSession]);
+    loadFavorites();
+    return () => controller.abort();
+  }, [user, isCheckingSession]);
 
-  
-  
   async function handleAuthSubmit(event) {
     event.preventDefault();
 
@@ -189,6 +186,8 @@ useEffect(() => {
       setFavorites([]);
       setStock(null);
       setSelectedIndustry("");
+      setIndustryResult(null);
+      setIsLoadingFavorites(false);
       setAuthMessage("");
     } catch (error) {
       console.error("Couldn't log out:", error);
@@ -253,6 +252,9 @@ useEffect(() => {
       if (response.status === 401) {
         setUser(null);
         setFavorites([]);
+        setSelectedIndustry("");
+        setIndustryResult(null);
+        setIsLoadingFavorites(false);
         setAuthMessage("Your session expired. Please log in again.");
         return;
       }
@@ -297,6 +299,12 @@ useEffect(() => {
       setFavorites((currentFavorites) =>
         currentFavorites.filter((favorite) => favorite.ticker !== tickerToRemove)
       );
+
+      setSelectedIndustry((industry) =>
+        favorites.some((favorite) =>
+          favorite.ticker !== tickerToRemove && favorite.industry === industry
+        ) ? industry : ""
+      );
     } catch (error) {
       console.error("Couldn't remove favorite:", error);
       window.alert("Couldn't remove this stock. Please try again.");
@@ -313,11 +321,49 @@ useEffect(() => {
     ...new Set(favorites.map((favorite) => favorite.industry)),
   ].sort();
 
-  const visibleFavorites = selectedIndustry
-    ? favorites.filter(
-        (favorite) => favorite.industry === selectedIndustry
-      )
-    : favorites;
+  const activeIndustry = industries.includes(selectedIndustry) ? selectedIndustry : "";
+
+  // Query DynamoDB again after the selection or the saved list changes.
+  useEffect(() => {
+    if (!user || !activeIndustry) return;
+
+    const controller = new AbortController();
+
+    async function loadIndustryFavorites() {
+      try {
+        const query = new URLSearchParams({ industry: activeIndustry });
+        const response = await fetch(`/api/favorites?${query}`, {
+          credentials: "include",
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error(`Industry request failed: ${response.status}`);
+        }
+
+        const items = await response.json();
+        if (!controller.signal.aborted) {
+          setIndustryResult({ user, industry: activeIndustry, favorites, items });
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          console.error("Couldn't filter favorites:", error);
+          setIndustryResult({ user, industry: activeIndustry, favorites, failed: true });
+        }
+      }
+    }
+
+    loadIndustryFavorites();
+    return () => controller.abort();
+  }, [user, activeIndustry, favorites]);
+
+  const currentIndustryResult =
+    industryResult?.user === user &&
+    industryResult?.industry === activeIndustry &&
+    industryResult?.favorites === favorites
+      ? industryResult
+      : null;
+  const visibleFavorites = activeIndustry ? currentIndustryResult?.items ?? [] : favorites;
 
   return (
     <main>
@@ -333,7 +379,7 @@ useEffect(() => {
               Logged in as <strong>{user.email}</strong>
             </p>
 
-            <button type="button" onClick={handleLogout}>
+            <button type="button" onClick={handleLogout} disabled={isSaving}>
               Log Out
             </button>
           </>
@@ -473,10 +519,11 @@ useEffect(() => {
             <label htmlFor="industry">Industry</label>{" "}
             <select
               id="industry"
-              value={selectedIndustry}
-              onChange={(event) =>
-                setSelectedIndustry(event.target.value)
-              }
+              value={activeIndustry}
+              onChange={(event) => {
+                setIndustryResult(null);
+                setSelectedIndustry(event.target.value);
+              }}
             >
               <option value="">All Industries</option>
 
@@ -487,7 +534,16 @@ useEffect(() => {
               ))}
             </select>
 
-            {favorites.length === 0 && (
+            {activeIndustry && !currentIndustryResult && (
+              <p>Loading industry favorites...</p>
+            )}
+            {activeIndustry && currentIndustryResult?.failed && (
+              <p>Couldn't load favorites for this industry.</p>
+            )}
+            {activeIndustry && currentIndustryResult?.items?.length === 0 && (
+              <p>No favorites in this industry.</p>
+            )}
+            {!activeIndustry && favorites.length === 0 && (
               <p>No favorites yet.</p>
             )}
 

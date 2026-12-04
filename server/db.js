@@ -2,6 +2,8 @@
 const {
   DynamoDBClient,
   CreateTableCommand,
+  DescribeTableCommand,
+  UpdateTableCommand,
   waitUntilTableExists,
 } = require("@aws-sdk/client-dynamodb");
 
@@ -16,6 +18,15 @@ const {
 const favoritesTable = "StockFavorites";
 const usersTable = "StockUsers";
 const userFavoritesTable = "UserStockFavorites";
+
+const userIndustryIndex = {
+  IndexName: "user-industry-index",
+  KeySchema: [
+    { AttributeName: "userId", KeyType: "HASH" },
+    { AttributeName: "industry", KeyType: "RANGE" },
+  ],
+  Projection: { ProjectionType: "ALL" },
+};
 
 const client = new DynamoDBClient({
   endpoint:
@@ -129,6 +140,7 @@ async function ensureAuthTables() {
         AttributeName: "ticker",
         AttributeType: "S",
       },
+      { AttributeName: "industry", AttributeType: "S" },
     ],
     KeySchema: [
       {
@@ -140,8 +152,46 @@ async function ensureAuthTables() {
         KeyType: "RANGE",
       },
     ],
+    GlobalSecondaryIndexes: [userIndustryIndex],
     BillingMode: "PAY_PER_REQUEST",
   });
+
+  await ensureUserIndustryIndex();
+}
+
+async function ensureUserIndustryIndex() {
+  const tableParams = { TableName: userFavoritesTable };
+  const deadline = Date.now() + 30_000;
+  let creationRequested = false;
+
+  while (Date.now() < deadline) {
+    const { Table } = await client.send(new DescribeTableCommand(tableParams));
+    const index = Table.GlobalSecondaryIndexes?.find(
+      (entry) => entry.IndexName === userIndustryIndex.IndexName
+    );
+
+    if (index?.IndexStatus === "ACTIVE") return;
+
+    if (!index && !creationRequested && Table.TableStatus === "ACTIVE") {
+      try {
+        await client.send(new UpdateTableCommand({
+          ...tableParams,
+          AttributeDefinitions: [
+            { AttributeName: "userId", AttributeType: "S" },
+            { AttributeName: "industry", AttributeType: "S" },
+          ],
+          GlobalSecondaryIndexUpdates: [{ Create: userIndustryIndex }],
+        }));
+        creationRequested = true;
+      } catch (error) {
+        if (error.name !== "ResourceInUseException") throw error;
+      }
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+
+  throw new Error(`DynamoDB index ${userIndustryIndex.IndexName} did not become active.`);
 }
 
 // Create a user account
@@ -184,19 +234,37 @@ async function saveUserFavorite(userId, stock) {
   );
 }
 
-// Get favorites belonging to a specific user
-async function listUserFavorites(userId) {
-  const result = await db.send(
-    new QueryCommand({
-      TableName: userFavoritesTable,
-      KeyConditionExpression: "userId = :userId",
-      ExpressionAttributeValues: {
-        ":userId": userId,
-      },
-    })
-  );
+// Get favorites for one user, with an optional industry lookup.
+async function listUserFavorites(userId, industry) {
+  const params = {
+    TableName: userFavoritesTable,
+    KeyConditionExpression: "userId = :userId",
+    ExpressionAttributeValues: { ":userId": userId },
+  };
 
-  return result.Items ?? [];
+  if (industry !== undefined) {
+    params.IndexName = userIndustryIndex.IndexName;
+    params.KeyConditionExpression += " AND #industry = :industry";
+    params.ExpressionAttributeNames = { "#industry": "industry" };
+    params.ExpressionAttributeValues[":industry"] = industry;
+  } else {
+    params.ConsistentRead = true;
+  }
+
+  const favorites = [];
+  let nextKey;
+
+  do {
+    const page = await db.send(new QueryCommand({
+      ...params,
+      ExclusiveStartKey: nextKey,
+    }));
+
+    favorites.push(...(page.Items ?? []));
+    nextKey = page.LastEvaluatedKey;
+  } while (nextKey);
+
+  return favorites;
 }
 
 // Delete a favorite belonging to a specific user
