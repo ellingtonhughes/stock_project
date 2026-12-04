@@ -184,6 +184,7 @@ async function findStock(ticker) {
   let summary;
 
   try {
+    // Fetch company info
     summary = await yahooFinance.quoteSummary(ticker, {
       modules: ["price", "assetProfile", "summaryDetail"],
     });
@@ -309,10 +310,16 @@ app.get("/api/stocks/:ticker/news", async (req, res) => {
 
 // Load favorites for the logged-in user
 app.get("/api/favorites", requireLogin, async (req, res) => {
+  const { industry } = req.query;
+
+  if (industry !== undefined && (typeof industry !== "string" || !industry)) {
+    return res.status(400).json({ message: "Industry must be a single nonempty value." });
+  }
+
   try {
     const userId = req.session.user.userId;
 
-    res.json(await listUserFavorites(userId));
+    res.json(await listUserFavorites(userId, industry));
   } catch (error) {
     console.error("Couldn't load favorites:", error);
 
