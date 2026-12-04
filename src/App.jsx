@@ -95,45 +95,41 @@ export default function App() {
   }, []);
 
   // Load favorites only after a user is logged in
-  useEffect(() => {
-    if (isCheckingSession) return;
+  // Load favorites only after a user is logged in
+useEffect(() => {
+  if (isCheckingSession) return;
 
-    if (!user) {
-      setFavorites([]);
-      setIsLoadingFavorites(false);
-      return;
-    }
+  if (!user) {
+    setFavorites([]);
+    setIsLoadingFavorites(false);
+    return;
+  }
 
-    async function loadFavorites() {
-      setIsLoadingFavorites(true);
+  async function loadFavorites() {
+    setIsLoadingFavorites(true);
 
-      try {
-        const response = await fetch("/api/favorites", {
-          credentials: "include",
-        });
+    try {
+      const response = await fetch("/api/favorites", {
+        credentials: "include",
+      });
 
-        if (!response.ok) {
-          throw new Error(`Favorites request failed: ${response.status}`);
-        }
-
-        setFavorites(await response.json());
-      } catch (error) {
-        console.error("Couldn't load favorites:", error);
-      } finally {
-        setIsLoadingFavorites(false);
+      if (!response.ok) {
+        throw new Error(`Favorites request failed: ${response.status}`);
       }
+
+      setFavorites(await response.json());
+    } catch (error) {
+      console.error("Couldn't load favorites:", error);
+    } finally {
+      setIsLoadingFavorites(false);
     }
-<<<<<<< HEAD
+  }
+
+  loadFavorites();
+}, [user, isCheckingSession]);
+
   
-    loadFavorites();
-    //don't rerun everytime state changes and load upon mounting
-  }, []);
-=======
->>>>>>> 661e3ca (Add login and user favorites)
-
-    loadFavorites();
-  }, [user, isCheckingSession]);
-
+  
   async function handleAuthSubmit(event) {
     event.preventDefault();
 
@@ -280,16 +276,19 @@ export default function App() {
       setIsSaving(false);
     }
   }
-<<<<<<< HEAD
+
   
   async function removeFavorite(tickerToRemove) {
     setIsSaving(true);
   
     try {
       const response = await fetch(
-        `/api/favorites/${encodeURIComponent(tickerToRemove)}`,
-        { method: "DELETE" }
-      );
+   `/api/favorites/${encodeURIComponent(tickerToRemove)}`,
+  {
+    method: "DELETE",
+    credentials: "include",
+  }
+);
   
       if (!response.ok) {
         throw new Error(`Favorite removal failed: ${response.status}`);
@@ -305,12 +304,6 @@ export default function App() {
       setIsSaving(false);
     }
   }
-
-  const isFavorite = stock && favorites.some(
-    (favorite) => favorite.ticker === stock.ticker
-  );
-=======
->>>>>>> 661e3ca (Add login and user favorites)
 
   const isFavorite =
     stock &&
@@ -452,7 +445,6 @@ export default function App() {
 
           <button
             type="button"
-<<<<<<< HEAD
             onClick={() => {
               if (isFavorite) {
                 removeFavorite(stock.ticker);
@@ -463,23 +455,6 @@ export default function App() {
             disabled={isLoadingFavorites || isSaving}
           >
             {isFavorite ? "Remove from Favorites" : "Add to Favorites"}
-=======
-            onClick={() => addFavorite(stock)}
-            disabled={
-              !user ||
-              isFavorite ||
-              isLoadingFavorites ||
-              isSaving
-            }
-          >
-            {!user
-              ? "Log In to Save"
-              : isFavorite
-                ? "Saved to Favorites"
-                : isSaving
-                  ? "Saving..."
-                  : "Add to Favorites"}
->>>>>>> 661e3ca (Add login and user favorites)
           </button>
           <StockNews key={stock.ticker} ticker={stock.ticker} />
         </section>
